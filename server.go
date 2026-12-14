@@ -96,6 +96,8 @@ func (s *Server) Start() error {
 
 // StartTLS starts an https server on the given port
 // with tls cert/key from config keys.
+// TLS 1.2 is the minimum version accepted, and the Go defaults
+// are used for cipher suites and curves.
 func (s *Server) StartTLS(cert, key string) error {
 
 	// Set up a new http server
@@ -107,25 +109,9 @@ func (s *Server) StartTLS(cert, key string) error {
 		ReadHeaderTimeout: 30 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		WriteTimeout:      60 * time.Second,
-		IdleTimeout:       10 * time.Second, // IdleTimeout was introduced in Go 1.8
+		IdleTimeout:       10 * time.Second,
 
-		// This TLS config follows recommendations in the above article
-		TLSConfig: &tls.Config{
-			// VersionTLS12 would exclude many browsers
-			// inc. Android 4.x, IE 10, Opera 12.17, Safari 6
-			// So unfortunately not acceptable as a default yet
-			// Current default here for clarity
-			MinVersion: tls.VersionTLS10,
-
-			// Causes servers to use Go's default ciphersuite preferences,
-			// which are tuned to avoid attacks. Does nothing on clients.
-			PreferServerCipherSuites: true,
-			// Only use curves which have assembly implementations
-			CurvePreferences: []tls.CurveID{
-				tls.CurveP256,
-				tls.X25519, // Go 1.8 only
-			},
-		},
+		TLSConfig: tlsConfig(),
 	}
 
 	return server.ListenAndServeTLS(cert, key)
@@ -133,46 +119,21 @@ func (s *Server) StartTLS(cert, key string) error {
 
 // StartTLSModern starts an https server on the given port
 // with tls cert/key from config keys.
-// TLS version is restricted to VersionTLS12 and cipher suites to known secure ones
-// this attains an A+ score at https://www.ssllabs.com/
-// while remaining compatible with most older clients
+//
+// Deprecated: StartTLS now requires TLS 1.2 and uses the Go defaults
+// for cipher suites and curves, use it instead.
 func (s *Server) StartTLSModern(cert, key string) error {
+	return s.StartTLS(cert, key)
+}
 
-	// Set up a new http server
-	server := &http.Server{
-		// Set the port in the preferred string format
-		Addr: s.PortString(),
-
-		// The default server from net/http has no timeouts - set some limits
-		ReadHeaderTimeout: 30 * time.Second,
-		ReadTimeout:       60 * time.Second,
-		WriteTimeout:      60 * time.Second,
-		IdleTimeout:       10 * time.Second, // IdleTimeout was introduced in Go 1.8
-
-		// This TLS config follows recommendations in the above article
-		TLSConfig: &tls.Config{
-			// Require VersionTLS12 - this will exclude older browsers like Safari 5, IE 6
-			// As of 2020 all browsers require this version because of vulnerabilities in 1.1
-			MinVersion: tls.VersionTLS12,
-			// Use Go's default ciphersuite preferences, which are tuned to avoid attacks.
-			PreferServerCipherSuites: true,
-			// Limit Curves to known secure ones
-			CurvePreferences: []tls.CurveID{tls.CurveP521, tls.CurveP384, tls.CurveP256},
-			// Limit CipherSuites to known secure ones
-			// TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256 is included for compatability reasons
-			CipherSuites: []uint16{
-				tls.TLS_CHACHA20_POLY1305_SHA256,
-				tls.TLS_AES_256_GCM_SHA384,
-				tls.TLS_AES_128_GCM_SHA256,
-				tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
-				tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
-				tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
-				tls.TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256,
-			},
-		},
+// tlsConfig returns the tls config used by all our servers.
+// TLS 1.2 is the minimum version accepted, as earlier versions are insecure.
+// We do not set cipher suites or curves, so that the defaults of the Go version
+// the app is built with apply, which are kept up to date.
+func tlsConfig() *tls.Config {
+	return &tls.Config{
+		MinVersion: tls.VersionTLS12,
 	}
-
-	return server.ListenAndServeTLS(cert, key)
 }
 
 // StartTLSAuto starts an https server on the given port
@@ -213,11 +174,16 @@ func (s *Server) StartTLSAutocert(email string, domains string) error {
 	return server.ListenAndServeTLS("", "")
 }
 
-// ConfiguredTLSServer returns a TLS server instance with a secure config
-// this server has read/write timeouts set to 20 seconds,
-// prefers server cipher suites and only uses certain accelerated curves
+// ConfiguredTLSServer returns a TLS server instance with a secure config.
+// This server has read/write timeouts set, accepts TLS 1.2 as a minimum version,
+// and uses the Go defaults for cipher suites and curves.
 // see - https://blog.gopheracademy.com/advent-2016/exposing-go-on-the-internet/
 func (s *Server) ConfiguredTLSServer(certManager *autocert.Manager) *http.Server {
+
+	config := tlsConfig()
+
+	// This will only be used if the server Certificates are empty
+	config.GetCertificate = certManager.GetCertificate
 
 	return &http.Server{
 		// Set the port in the preferred string format
@@ -227,29 +193,9 @@ func (s *Server) ConfiguredTLSServer(certManager *autocert.Manager) *http.Server
 		ReadHeaderTimeout: 30 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		WriteTimeout:      60 * time.Second,
-		IdleTimeout:       10 * time.Second, // IdleTimeout was introduced in Go 1.8
+		IdleTimeout:       10 * time.Second,
 
-		// This TLS config follows recommendations in the above article
-		TLSConfig: &tls.Config{
-			// Pass in a cert manager if you want one set
-			// this will only be used if the server Certificates are empty
-			GetCertificate: certManager.GetCertificate,
-
-			// VersionTLS11 or VersionTLS12 would exclude many browsers
-			// inc. Android 4.x, IE 10, Opera 12.17, Safari 6
-			// So unfortunately not acceptable as a default yet
-			// Current default here for clarity
-			MinVersion: tls.VersionTLS10,
-
-			// Causes servers to use Go's default ciphersuite preferences,
-			// which are tuned to avoid attacks. Does nothing on clients.
-			PreferServerCipherSuites: true,
-			// Only use curves which have assembly implementations
-			CurvePreferences: []tls.CurveID{
-				tls.CurveP256,
-				tls.X25519, // Go 1.8 only
-			},
-		},
+		TLSConfig: config,
 	}
 
 }
