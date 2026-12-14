@@ -27,11 +27,14 @@ func (e *StatusError) String() string {
 	return fmt.Sprintf("Status %d at %s : %s %s %s", e.Status, e.FileLine(), e.Title, e.Message, e.Err)
 }
 
-// FileLine returns file name and line of error
+// FileLine returns file name and line of error,
+// using at most the last four elements of the file path.
 func (e *StatusError) FileLine() string {
 	parts := strings.Split(e.File, "/")
-	f := strings.Join(parts[len(parts)-4:len(parts)], "/")
-	return fmt.Sprintf("%s:%d", f, e.Line)
+	if len(parts) > 4 {
+		parts = parts[len(parts)-4:]
+	}
+	return fmt.Sprintf("%s:%d", strings.Join(parts, "/"), e.Line)
 }
 
 func (e *StatusError) setupFromArgs(args ...string) *StatusError {
