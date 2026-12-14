@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/crypto/acme"
 	"golang.org/x/crypto/acme/autocert"
 )
 
@@ -159,7 +160,7 @@ func (s *Server) StartTLSAuto(email, domains string) error {
 }
 
 // StartTLSAutocert starts an https server on the given port
-// by requesting certs from an ACME provider.
+// by requesting certs from an ACME provider using the tls-alpn-01 challenge.
 // The server must be on a public IP which matches the
 // DNS for the domains.
 func (s *Server) StartTLSAutocert(email string, domains string) error {
@@ -177,6 +178,7 @@ func (s *Server) StartTLSAutocert(email string, domains string) error {
 // ConfiguredTLSServer returns a TLS server instance with a secure config.
 // This server has read/write timeouts set, accepts TLS 1.2 as a minimum version,
 // and uses the Go defaults for cipher suites and curves.
+// It answers tls-alpn-01 ACME challenges using certManager.
 // see - https://blog.gopheracademy.com/advent-2016/exposing-go-on-the-internet/
 func (s *Server) ConfiguredTLSServer(certManager *autocert.Manager) *http.Server {
 
@@ -184,6 +186,11 @@ func (s *Server) ConfiguredTLSServer(certManager *autocert.Manager) *http.Server
 
 	// This will only be used if the server Certificates are empty
 	config.GetCertificate = certManager.GetCertificate
+
+	// Accept the protocol used by the tls-alpn-01 ACME challenge as well as http,
+	// without it the handshake for these challenges is refused, and certs cannot
+	// be requested unless the caller handles http-01 challenges on port 80.
+	config.NextProtos = []string{"h2", "http/1.1", acme.ALPNProto}
 
 	return &http.Server{
 		// Set the port in the preferred string format
