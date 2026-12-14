@@ -32,10 +32,20 @@ type ScheduledAction func(Context)
 
 // At schedules execution for a particular time and at intervals thereafter.
 // If interval is 0, the function will be called only once.
+// If the time is in the past it is moved forward by interval until it is not,
+// so a time in the past without an interval above 0 is refused:
+// this is logged and the action is never called.
 // Callers should call close(task) before exiting the app or to stop repeating the action.
 func At(f ScheduledAction, context Context, t time.Time, i time.Duration) chan struct{} {
 	task := make(chan struct{})
 	now := time.Now().UTC()
+
+	// Refuse a time in the past without an interval above 0,
+	// as we cannot move it forward, and the loop below would never end
+	if i <= 0 && now.Sub(t) > 0 {
+		context.Logf("schedule: action refused as time is in the past and there is no interval:%s", t)
+		return task
+	}
 
 	// Check that t is not in the past, if it is increment it by interval until it is not
 	for now.Sub(t) > 0 {
