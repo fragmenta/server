@@ -14,8 +14,12 @@ type RequestID struct {
 	id []byte
 }
 
-// String returns a string formatting for the request id.
+// String returns a string formatting for the request id,
+// or a blank string for a nil request id.
 func (r *RequestID) String() string {
+	if r == nil || len(r.id) < 8 {
+		return ""
+	}
 	return fmt.Sprintf("%X-%X-%X-%X", r.id[0:2], r.id[2:4], r.id[4:6], r.id[6:8])
 }
 
@@ -28,26 +32,28 @@ func newRequestID() *RequestID {
 	return r
 }
 
+// ctxKey is the type of the key for the request id in the request context.
+// The value ctxKey{} is used as the key, not a pointer to it, as pointers
+// to distinct zero-size values are not guaranteed to be equal.
 type ctxKey struct{}
 
-// Trace retreives the request id from a request as a string.
+// Trace retreives the request id from a request as a string,
+// or a blank string if the request has no request id.
 func Trace(r *http.Request) string {
-	rid, ok := r.Context().Value(&ctxKey{}).(*RequestID)
-	if ok {
-		return rid.String()
-	}
-	return ""
+	return GetRequestID(r).String()
 }
 
-// GetRequestID retreives the request id from a request.
+// GetRequestID retreives the request id from a request,
+// or nil if the request has no request id.
 func GetRequestID(r *http.Request) *RequestID {
-	return r.Context().Value(&ctxKey{}).(*RequestID)
+	rid, _ := r.Context().Value(ctxKey{}).(*RequestID)
+	return rid
 }
 
 // SetRequestID saves the request id in the request context.
 func SetRequestID(r *http.Request, rid *RequestID) *http.Request {
 	ctx := r.Context()
-	ctx = context.WithValue(ctx, &ctxKey{}, rid)
+	ctx = context.WithValue(ctx, ctxKey{}, rid)
 	return r.WithContext(ctx)
 }
 
