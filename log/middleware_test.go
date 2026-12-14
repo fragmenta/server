@@ -1,8 +1,10 @@
 package log
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -46,5 +48,29 @@ func TestMiddlewareRequestID(t *testing.T) {
 	h(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
 	if len(trace) != 19 {
 		t.Errorf("Trace in handler got %q want request id", trace)
+	}
+}
+
+// TestMiddlewarePath tests that the middleware logs the escaped path of requests,
+// without the query string, which may contain secrets.
+func TestMiddlewarePath(t *testing.T) {
+	var buf bytes.Buffer
+	saved := loggers
+	loggers = []StructuredLogger{&Default{Level: LevelDebug, Writer: &buf}}
+	defer func() { loggers = saved }()
+
+	h := Middleware(func(w http.ResponseWriter, r *http.Request) {})
+	r := httptest.NewRequest(http.MethodGet, "/users/password%0Aforged%20line?token=SECRETTOKEN&page=2", nil)
+	h(httptest.NewRecorder(), r)
+
+	output := buf.String()
+	if strings.Count(output, "url:/users/password%0Aforged%20line ") != 2 {
+		t.Errorf("middleware did not log escaped path for request and response, got:%q", output)
+	}
+	if strings.Contains(output, "SECRETTOKEN") || strings.Contains(output, "token") || strings.Contains(output, "?") {
+		t.Errorf("middleware logged query string, got:%q", output)
+	}
+	if strings.Count(output, "\n") != 2 {
+		t.Errorf("middleware logged %d lines want 2, got:%q", strings.Count(output, "\n"), output)
 	}
 }

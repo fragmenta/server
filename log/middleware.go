@@ -66,6 +66,9 @@ func Middleware(h http.HandlerFunc) http.HandlerFunc {
 
 		level := LevelInfo
 
+		// Log the path without the query string using EscapedPath
+		path := r.URL.EscapedPath()
+
 		// For assets etc, use level debug as they clutter up logs
 		if r.URL.Path == "/favicon.ico" ||
 			strings.HasPrefix(r.URL.Path, "/assets") ||
@@ -76,7 +79,7 @@ func Middleware(h http.HandlerFunc) http.HandlerFunc {
 		Log(Values{
 			MessageKey: "<- Request",
 			"method":   r.Method,
-			URLKey:     r.RequestURI,
+			URLKey:     path,
 			"len":      r.ContentLength,
 			IPKey:      r.RemoteAddr,
 			TraceKey:   requestID.String(),
@@ -88,7 +91,7 @@ func Middleware(h http.HandlerFunc) http.HandlerFunc {
 
 		Time(start, Values{
 			MessageKey: "-> Response",
-			URLKey:     r.RequestURI,
+			URLKey:     path,
 			TraceKey:   requestID.String(),
 			LevelKey:   level,
 		})
