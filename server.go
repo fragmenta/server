@@ -151,7 +151,7 @@ func (s *Server) StartTLSAuto(email, domains string) error {
 	}
 	// Handle all :80 traffic using autocert to allow http-01 challenge responses
 	go func() {
-		http.ListenAndServe(":80", certManager.HTTPHandler(nil))
+		redirectServer(":80", certManager.HTTPHandler(nil)).ListenAndServe()
 	}()
 
 	server := s.ConfiguredTLSServer(certManager)
@@ -206,8 +206,25 @@ func (s *Server) StartRedirectAll(p int, host string) {
 	port := fmt.Sprintf(":%d", p)
 	// Listen and server on port p in a separate goroutine
 	go func() {
-		http.ListenAndServe(port, &redirectHandler{host: host})
+		redirectServer(port, &redirectHandler{host: host}).ListenAndServe()
 	}()
+}
+
+// redirectServer returns a server for addr with timeouts set, for the handlers
+// we serve over http, which only redirect or answer ACME challenges.
+// The default server from net/http has no timeouts, so connections which
+// are slow or send nothing would otherwise be held open without limit.
+// The timeouts are short as these requests and responses are small.
+func redirectServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:    addr,
+		Handler: handler,
+
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      10 * time.Second,
+		IdleTimeout:       10 * time.Second,
+	}
 }
 
 // redirectHandler is useful if serving tls direct (not behind a proxy)
